@@ -1,9 +1,13 @@
 package test.android.linphone3
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -49,6 +53,7 @@ internal class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.hint = "host"
+            view.setText("192.168.88.231") // todo
             root.addView(view)
         }
         val portView = EditText(context).also { view ->
@@ -65,6 +70,7 @@ internal class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.hint = "username"
+            view.setText("100") // todo
             root.addView(view)
         }
         val passwordView = EditText(context).also { view ->
@@ -73,9 +79,10 @@ internal class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.hint = "password"
+            view.setText("100") // todo
             root.addView(view)
         }
-        Button(context).also { view ->
+        val registerView = Button(context).also { view ->
             view.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -91,19 +98,41 @@ internal class MainActivity : ComponentActivity() {
             }
             root.addView(view)
         }
+        val exitView = Button(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            view.text = "exit"
+            view.setOnClickListener { _ ->
+                val intent = Intent(this, CallService::class.java)
+                intent.action = CallService.ExitAction
+                startService(intent)
+            }
+            root.addView(view)
+        }
         setContentView(root)
         lifecycle.coroutineScope.launch {
             CallService.states.collect { state ->
                 logger.debug("state: $state")
-                when (state) {
-                    CallService.State.Registered -> {
-                        // todo
-                    }
-                    null -> {
-                        // todo
-                    }
+                registerView.visibility = when (state) {
+                    null -> View.VISIBLE
+                    else -> View.GONE
                 }
+                exitView.visibility = when (state) {
+                    CallService.State.Registered -> View.VISIBLE
+                    null -> View.GONE
+                }
+                hostView.isEnabled = state == null
+                portView.isEnabled = state == null
+                usernameView.isEnabled = state == null
+                passwordView.isEnabled = state == null
             }
         }
+        val permissions = arrayOf(
+            Manifest.permission.POST_NOTIFICATIONS,
+            Manifest.permission.RECORD_AUDIO,
+        )
+        requestPermissions(permissions, 0)
     }
 }

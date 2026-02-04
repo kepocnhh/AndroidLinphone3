@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 repositories {
     google()
     mavenCentral()
+    maven("https://linphone.org/maven_repository")
 }
 
 plugins {
@@ -56,4 +57,5 @@ androidComponents.onVariants { variant ->
 
 dependencies {
     implementation("androidx.activity:activity:1.7.0")
+    implementation("org.linphone:linphone-sdk-android:5.4.85")
 }

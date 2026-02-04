@@ -30,8 +30,8 @@ import org.linphone.core.TransportType
 
 internal class CallService : Service() {
     sealed interface State {
-        data object Stopped : State
         data object Registered : State
+        data class Incoming(val username: String) : State
     }
 
     private val job = SupervisorJob()
@@ -43,9 +43,10 @@ internal class CallService : Service() {
     private val listener = object : CoreListenerStub() {
         override fun onGlobalStateChanged(core: Core, state: GlobalState?, message: String) {
             logger.debug("GlobalState: $state")
+            updateState()
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             when (state) {
-                GlobalState.Startup -> {
+                GlobalState.On -> {
                     val notification = buildNotification()
                     nm.notify(N_ID, notification)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -58,7 +59,7 @@ internal class CallService : Service() {
                         startForeground(N_ID, notification)
                     }
                 }
-                GlobalState.Shutdown -> {
+                GlobalState.Off -> {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     nm.cancel(N_ID)
                     stopSelf()
@@ -76,14 +77,7 @@ internal class CallService : Service() {
             message: String,
         ) {
             logger.debug("RegistrationState: $state")
-            when (state) {
-                RegistrationState.Ok -> {
-                    _states.value = State.Registered
-                }
-                else -> {
-                    // noop
-                }
-            }
+            updateState()
         }
 
         override fun onCallStateChanged(
@@ -93,8 +87,35 @@ internal class CallService : Service() {
             message: String,
         ) {
             logger.debug("Call.State: $state")
-            // todo
+            updateState()
         }
+    }
+
+    private fun updateState() {
+        val call = core?.currentCall
+        if (call != null) {
+            if (call.state == Call.State.IncomingReceived) {
+                val message = """
+                    incoming call:
+                    username: ${call.remoteAddress.username}
+                    audio enabled: ${call.params.isAudioEnabled}
+                    audio direction: ${call.params.audioDirection}
+                    video enabled: ${call.params.isVideoEnabled}
+                    video direction: ${call.params.videoDirection}
+                """.trimIndent()
+                logger.debug(message = message)
+                _states.value = State.Incoming(username = call.remoteAddress.username.orEmpty())
+                return
+            }
+        }
+        val account = core?.defaultAccount
+        if (account != null) {
+            if (account.state == RegistrationState.Ok) {
+                _states.value = State.Registered
+                return
+            }
+        }
+        _states.value = null
     }
 
     private fun buildNotification(): Notification {
@@ -108,14 +129,30 @@ internal class CallService : Service() {
             .setSilent(false)
             .setContentIntent(contentIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        if (core?.defaultAccount?.state == RegistrationState.Ok) {
-            val intent = Intent(context, CallService::class.java)
-            intent.action = ExitAction
-            val stopIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
-            val action = NotificationCompat.Action.Builder(-1, "exit", stopIntent).build() // todo strings
-            builder.addAction(action)
+        var text = "Call"
+        val account = core?.defaultAccount
+        if (account != null) {
+            if (account.state == RegistrationState.Ok) {
+                text += " : ${account.contactAddress?.username}"
+                val intent = Intent(context, CallService::class.java)
+                intent.action = ExitAction
+                val stopIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+                val action = NotificationCompat.Action.Builder(-1, "exit", stopIntent).build()
+                builder.addAction(action)
+            }
         }
-        return builder.build()
+        val call = core?.currentCall
+        if (call != null) {
+            if (call.state == Call.State.IncomingReceived) {
+                text += " : ${call.remoteAddress.username}"
+                val intent = Intent(context, CallService::class.java)
+                intent.action = HangupAction
+                val stopIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+                val action = NotificationCompat.Action.Builder(-1, "hangup", stopIntent).build()
+                builder.addAction(action)
+            }
+        }
+        return builder.setContentText(text).build()
     }
 
     override fun onCreate() {
@@ -145,14 +182,9 @@ internal class CallService : Service() {
         coroutineScope.launch {
             withContext(App.injection.contexts.default) {
                 _states.collect { state ->
-                    when (state) {
-                        State.Registered -> {
-                            val notification = buildNotification()
-                            nm.notify(N_ID, notification)
-                        }
-                        State.Stopped -> {
-                            // noop
-                        }
+                    if (state != null) {
+                        val notification = buildNotification()
+                        nm.notify(N_ID, notification)
                     }
                 }
             }
@@ -200,6 +232,7 @@ internal class CallService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        logger.debug("on start command: ${intent?.action}")
         when (intent?.action) {
             RegisterAction -> {
                 try {
@@ -216,6 +249,13 @@ internal class CallService : Service() {
                     logger.warning("exit error: $error")
                 }
             }
+            HangupAction -> {
+                try {
+                    core?.currentCall?.terminate()
+                } catch (error: Throwable) {
+                    logger.warning("terminate call error: $error")
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -223,7 +263,7 @@ internal class CallService : Service() {
     override fun onDestroy() {
         logger.debug("on destroy")
         super.onDestroy()
-        _states.value = State.Stopped
+        _states.value = null
         job.cancel()
         try {
             core?.also {
@@ -241,8 +281,9 @@ internal class CallService : Service() {
     companion object {
         const val RegisterAction = "test.android.linphone3.call.RegisterAction"
         const val ExitAction = "test.android.linphone3.call.ExitAction"
+        const val HangupAction = "test.android.linphone3.call.HangupAction"
 
-        private val _states = MutableStateFlow<State>(State.Stopped)
+        private val _states = MutableStateFlow<State?>(null)
         val states = _states.asStateFlow()
     }
 }

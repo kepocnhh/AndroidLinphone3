@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.coroutineScope
 import kotlinx.coroutines.launch
@@ -70,7 +71,7 @@ internal class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.hint = "username"
-            view.setText("100") // todo
+            view.setText("101") // todo
             root.addView(view)
         }
         val passwordView = EditText(context).also { view ->
@@ -79,13 +80,13 @@ internal class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.hint = "password"
-            view.setText("100") // todo
+            view.setText("101") // todo
             root.addView(view)
         }
         val registerView = Button(context).also { view ->
             view.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.text = "register"
             view.setOnClickListener { _ ->
@@ -101,7 +102,7 @@ internal class MainActivity : ComponentActivity() {
         val exitView = Button(context).also { view ->
             view.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.text = "exit"
             view.setOnClickListener { _ ->
@@ -111,22 +112,39 @@ internal class MainActivity : ComponentActivity() {
             }
             root.addView(view)
         }
+        val hangupView = Button(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            view.text = "hangup"
+            view.setOnClickListener { _ ->
+                val intent = Intent(this, CallService::class.java)
+                intent.action = CallService.HangupAction
+                startService(intent)
+            }
+            root.addView(view)
+        }
         setContentView(root)
         lifecycle.coroutineScope.launch {
             CallService.states.collect { state ->
                 logger.debug("state: $state")
                 registerView.visibility = when (state) {
-                    CallService.State.Stopped -> View.VISIBLE
+                    null -> View.VISIBLE
                     else -> View.GONE
                 }
                 exitView.visibility = when (state) {
                     CallService.State.Registered -> View.VISIBLE
                     else -> View.GONE
                 }
-                hostView.isEnabled = state == CallService.State.Stopped
-                portView.isEnabled = state == CallService.State.Stopped
-                usernameView.isEnabled = state == CallService.State.Stopped
-                passwordView.isEnabled = state == CallService.State.Stopped
+                hangupView.visibility = when (state) {
+                    is CallService.State.Incoming -> View.VISIBLE
+                    else -> View.GONE
+                }
+                hostView.isEnabled = state == null
+                portView.isEnabled = state == null
+                usernameView.isEnabled = state == null
+                passwordView.isEnabled = state == null
             }
         }
         val permissions = arrayOf(

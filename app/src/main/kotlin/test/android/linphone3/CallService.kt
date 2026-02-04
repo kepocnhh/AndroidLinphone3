@@ -192,9 +192,8 @@ internal class CallService : Service() {
         val configPath: String? = null
         val factoryConfigPath: String? = null
         val systemContext: Any = this
-        val core = Factory.instance().createCore(configPath, factoryConfigPath, systemContext).also { core ->
-            core.setUserAgent(BuildConfig.APPLICATION_ID, BuildConfig.VERSION_NAME)
-        }
+        val core = Factory.instance().createCore(configPath, factoryConfigPath, systemContext)
+        core.setUserAgent(BuildConfig.APPLICATION_ID, BuildConfig.VERSION_NAME)
         core.addListener(listener)
         this.core = core
         //

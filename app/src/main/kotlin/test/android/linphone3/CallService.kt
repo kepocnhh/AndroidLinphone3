@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.linphone.core.Account
 import org.linphone.core.Call
 import org.linphone.core.Core
@@ -28,7 +30,8 @@ import org.linphone.core.TransportType
 
 internal class CallService : Service() {
     sealed interface State {
-        object Registered : State
+        data object Stopped : State
+        data object Registered : State
     }
 
     private val job = SupervisorJob()
@@ -78,7 +81,7 @@ internal class CallService : Service() {
                     _states.value = State.Registered
                 }
                 else -> {
-                    _states.value = null
+                    // noop
                 }
             }
         }
@@ -105,6 +108,13 @@ internal class CallService : Service() {
             .setSilent(false)
             .setContentIntent(contentIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        if (core?.defaultAccount?.state == RegistrationState.Ok) {
+            val intent = Intent(context, CallService::class.java)
+            intent.action = ExitAction
+            val stopIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+            val action = NotificationCompat.Action.Builder(-1, "exit", stopIntent).build() // todo strings
+            builder.addAction(action)
+        }
         return builder.build()
     }
 
@@ -132,6 +142,21 @@ internal class CallService : Service() {
         core.addListener(listener)
         this.core = core
         //
+        coroutineScope.launch {
+            withContext(App.injection.contexts.default) {
+                _states.collect { state ->
+                    when (state) {
+                        State.Registered -> {
+                            val notification = buildNotification()
+                            nm.notify(N_ID, notification)
+                        }
+                        State.Stopped -> {
+                            // noop
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? {
@@ -198,6 +223,7 @@ internal class CallService : Service() {
     override fun onDestroy() {
         logger.debug("on destroy")
         super.onDestroy()
+        _states.value = State.Stopped
         job.cancel()
         try {
             core?.also {
@@ -216,7 +242,7 @@ internal class CallService : Service() {
         const val RegisterAction = "test.android.linphone3.call.RegisterAction"
         const val ExitAction = "test.android.linphone3.call.ExitAction"
 
-        private val _states = MutableStateFlow<State?>(null)
+        private val _states = MutableStateFlow<State>(State.Stopped)
         val states = _states.asStateFlow()
     }
 }

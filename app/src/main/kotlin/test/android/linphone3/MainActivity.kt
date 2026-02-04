@@ -116,17 +116,17 @@ internal class MainActivity : ComponentActivity() {
             CallService.states.collect { state ->
                 logger.debug("state: $state")
                 registerView.visibility = when (state) {
-                    null -> View.VISIBLE
+                    CallService.State.Stopped -> View.VISIBLE
                     else -> View.GONE
                 }
                 exitView.visibility = when (state) {
                     CallService.State.Registered -> View.VISIBLE
-                    null -> View.GONE
+                    else -> View.GONE
                 }
-                hostView.isEnabled = state == null
-                portView.isEnabled = state == null
-                usernameView.isEnabled = state == null
-                passwordView.isEnabled = state == null
+                hostView.isEnabled = state == CallService.State.Stopped
+                portView.isEnabled = state == CallService.State.Stopped
+                usernameView.isEnabled = state == CallService.State.Stopped
+                passwordView.isEnabled = state == CallService.State.Stopped
             }
         }
         val permissions = arrayOf(

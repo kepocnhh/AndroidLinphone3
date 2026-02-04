@@ -25,6 +25,7 @@ import org.linphone.core.CoreListenerStub
 import org.linphone.core.Factory
 import org.linphone.core.GlobalState
 import org.linphone.core.LogCollectionState
+import org.linphone.core.MediaDirection
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
 
@@ -32,6 +33,7 @@ internal class CallService : Service() {
     sealed interface State {
         data object Registered : State
         data class Incoming(val username: String) : State
+        data object StreamsRunning : State
     }
 
     private val job = SupervisorJob()
@@ -106,6 +108,9 @@ internal class CallService : Service() {
                 logger.debug(message = message)
                 _states.value = State.Incoming(username = call.remoteAddress.username.orEmpty())
                 return
+            } else if (call.state == Call.State.StreamsRunning) {
+                _states.value = State.StreamsRunning
+                return
             }
         }
         val account = core?.defaultAccount
@@ -136,8 +141,8 @@ internal class CallService : Service() {
                 text += " : ${account.contactAddress?.username}"
                 val intent = Intent(context, CallService::class.java)
                 intent.action = ExitAction
-                val stopIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
-                val action = NotificationCompat.Action.Builder(-1, "exit", stopIntent).build()
+                val pIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+                val action = NotificationCompat.Action.Builder(-1, "exit", pIntent).build()
                 builder.addAction(action)
             }
         }
@@ -145,10 +150,24 @@ internal class CallService : Service() {
         if (call != null) {
             if (call.state == Call.State.IncomingReceived) {
                 text += " : ${call.remoteAddress.username}"
+                Intent(context, CallService::class.java).also { intent ->
+                    intent.action = HangupAction
+                    val pIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+                    val action = NotificationCompat.Action.Builder(-1, "hangup", pIntent).build()
+                    builder.addAction(action)
+                }
+                Intent(context, CallService::class.java).also { intent ->
+                    intent.action = AcceptAction
+                    val pIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+                    val action = NotificationCompat.Action.Builder(-1, "accept", pIntent).build()
+                    builder.addAction(action)
+                }
+            } else if (call.state == Call.State.StreamsRunning) {
+                text += " : ${call.remoteAddress.username}"
                 val intent = Intent(context, CallService::class.java)
                 intent.action = HangupAction
-                val stopIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
-                val action = NotificationCompat.Action.Builder(-1, "hangup", stopIntent).build()
+                val pIntent = PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+                val action = NotificationCompat.Action.Builder(-1, "hangup", pIntent).build()
                 builder.addAction(action)
             }
         }
@@ -256,6 +275,20 @@ internal class CallService : Service() {
                     logger.warning("terminate call error: $error")
                 }
             }
+            AcceptAction -> {
+                try {
+                    val core = core ?: error("No core!")
+                    val call = core.currentCall ?: error("No call!")
+                    val params = core.createCallParams(null) ?: TODO()
+                    params.isAudioEnabled = true
+                    params.audioDirection = MediaDirection.SendRecv
+                    params.isVideoEnabled = false
+                    params.videoDirection = MediaDirection.Inactive
+                    call.acceptWithParams(params)
+                } catch (error: Throwable) {
+                    logger.warning("accept call error: $error")
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -282,6 +315,7 @@ internal class CallService : Service() {
         const val RegisterAction = "test.android.linphone3.call.RegisterAction"
         const val ExitAction = "test.android.linphone3.call.ExitAction"
         const val HangupAction = "test.android.linphone3.call.HangupAction"
+        const val AcceptAction = "test.android.linphone3.call.AcceptAction"
 
         private val _states = MutableStateFlow<State?>(null)
         val states = _states.asStateFlow()

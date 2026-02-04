@@ -125,6 +125,19 @@ internal class MainActivity : ComponentActivity() {
             }
             root.addView(view)
         }
+        val acceptView = Button(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            view.text = "accept"
+            view.setOnClickListener { _ ->
+                val intent = Intent(this, CallService::class.java)
+                intent.action = CallService.AcceptAction
+                startService(intent)
+            }
+            root.addView(view)
+        }
         setContentView(root)
         lifecycle.coroutineScope.launch {
             CallService.states.collect { state ->
@@ -138,6 +151,11 @@ internal class MainActivity : ComponentActivity() {
                     else -> View.GONE
                 }
                 hangupView.visibility = when (state) {
+                    is CallService.State.Incoming -> View.VISIBLE
+                    is CallService.State.StreamsRunning -> View.VISIBLE
+                    else -> View.GONE
+                }
+                acceptView.visibility = when (state) {
                     is CallService.State.Incoming -> View.VISIBLE
                     else -> View.GONE
                 }

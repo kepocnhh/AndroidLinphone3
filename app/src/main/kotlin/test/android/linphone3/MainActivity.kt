@@ -10,12 +10,15 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.coroutineScope
 import kotlinx.coroutines.launch
+import org.linphone.core.MediaDirection
 
 internal class MainActivity : ComponentActivity() {
     private val logger = App.injection.loggers.create("[Main]")
@@ -125,6 +128,61 @@ internal class MainActivity : ComponentActivity() {
             }
             root.addView(view)
         }
+        val audioView = CheckBox(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            view.text = "audio"
+            view.isChecked = true
+            root.addView(view)
+        }
+        var audioDirection = MediaDirection.SendRecv
+        val audioDirectionView = TextView(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                128,
+            )
+            view.gravity = Gravity.CENTER_VERTICAL
+            view.text = audioDirection.name
+            view.setOnClickListener { _ ->
+                audioDirection = when (audioDirection) {
+                    MediaDirection.Inactive -> MediaDirection.SendOnly
+                    MediaDirection.SendOnly -> MediaDirection.RecvOnly
+                    MediaDirection.RecvOnly -> MediaDirection.SendRecv
+                    else -> MediaDirection.Inactive
+                }
+                view.text = audioDirection.name
+            }
+            root.addView(view)
+        }
+        val videoView = CheckBox(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            view.text = "video"
+            root.addView(view)
+        }
+        var videoDirection = MediaDirection.Inactive
+        val videoDirectionView = TextView(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                128,
+            )
+            view.gravity = Gravity.CENTER_VERTICAL
+            view.text = videoDirection.name
+            view.setOnClickListener { _ ->
+                videoDirection = when (videoDirection) {
+                    MediaDirection.Inactive -> MediaDirection.SendOnly
+                    MediaDirection.SendOnly -> MediaDirection.RecvOnly
+                    MediaDirection.RecvOnly -> MediaDirection.SendRecv
+                    else -> MediaDirection.Inactive
+                }
+                view.text = videoDirection.name
+            }
+            root.addView(view)
+        }
         val acceptView = Button(context).also { view ->
             view.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -134,6 +192,10 @@ internal class MainActivity : ComponentActivity() {
             view.setOnClickListener { _ ->
                 val intent = Intent(this, CallService::class.java)
                 intent.action = CallService.AcceptAction
+                intent.putExtra("isAudioEnabled", audioView.isChecked)
+                intent.putExtra("audioDirection", audioDirection.name)
+                intent.putExtra("isVideoEnabled", videoView.isChecked)
+                intent.putExtra("videoDirection", videoDirection.name)
                 startService(intent)
             }
             root.addView(view)
@@ -155,14 +217,15 @@ internal class MainActivity : ComponentActivity() {
                     is CallService.State.StreamsRunning -> View.VISIBLE
                     else -> View.GONE
                 }
-                acceptView.visibility = when (state) {
-                    is CallService.State.Incoming -> View.VISIBLE
-                    else -> View.GONE
-                }
+                acceptView.visibility = if (state is CallService.State.Incoming) View.VISIBLE else View.GONE
+                audioView.visibility = if (state is CallService.State.Incoming) View.VISIBLE else View.GONE
+                audioDirectionView.visibility = if (state is CallService.State.Incoming) View.VISIBLE else View.GONE
+                videoView.visibility = if (state is CallService.State.Incoming) View.VISIBLE else View.GONE
+                videoDirectionView.visibility = if (state is CallService.State.Incoming) View.VISIBLE else View.GONE
                 hostView.isEnabled = state == null
                 portView.isEnabled = state == null
                 usernameView.isEnabled = state == null
-                passwordView.isEnabled = state == null
+                passwordView.visibility = if (state == null) View.VISIBLE else View.GONE
             }
         }
         val permissions = arrayOf(

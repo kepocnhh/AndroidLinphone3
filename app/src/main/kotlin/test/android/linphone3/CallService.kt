@@ -128,7 +128,6 @@ internal class CallService : Service() {
         val contentIntent = PendingIntent.getActivity(context, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(android.R.drawable.ic_popup_sync)
-            .setContentText("Call") // todo strings
             .setAutoCancel(false)
             .setOngoing(true)
             .setSilent(false)
@@ -249,6 +248,28 @@ internal class CallService : Service() {
         core.start()
     }
 
+    private fun onAccept(bundle: Bundle) {
+        val core = core ?: error("No core!")
+        val call = core.currentCall ?: error("No call!")
+        val params = core.createCallParams(null) ?: TODO()
+        params.isAudioEnabled = bundle.getBoolean("isAudioEnabled", false)
+        params.audioDirection = bundle.getString("audioDirection", null)?.let { name ->
+            MediaDirection.entries.firstOrNull { it.name == name }
+        } ?: MediaDirection.Inactive
+        params.isVideoEnabled = bundle.getBoolean("isVideoEnabled", false)
+        params.videoDirection = bundle.getString("videoDirection", null)?.let { name ->
+            MediaDirection.entries.firstOrNull { it.name == name }
+        } ?: MediaDirection.Inactive
+        val message = """
+            isAudioEnabled: ${params.isAudioEnabled}
+            audioDirection: ${params.audioDirection}
+            isVideoEnabled: ${params.isVideoEnabled}
+            videoDirection: ${params.videoDirection}
+        """.trimIndent()
+        logger.debug(message)
+        call.acceptWithParams(params)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         logger.debug("on start command: ${intent?.action}")
         when (intent?.action) {
@@ -276,14 +297,8 @@ internal class CallService : Service() {
             }
             AcceptAction -> {
                 try {
-                    val core = core ?: error("No core!")
-                    val call = core.currentCall ?: error("No call!")
-                    val params = core.createCallParams(null) ?: TODO()
-                    params.isAudioEnabled = true
-                    params.audioDirection = MediaDirection.SendRecv
-                    params.isVideoEnabled = false
-                    params.videoDirection = MediaDirection.Inactive
-                    call.acceptWithParams(params)
+                    val bundle = intent.extras ?: error("No bundle!")
+                    onAccept(bundle = bundle)
                 } catch (error: Throwable) {
                     logger.warning("accept call error: $error")
                 }

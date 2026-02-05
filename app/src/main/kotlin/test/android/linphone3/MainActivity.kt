@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -162,9 +163,10 @@ internal class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             view.text = "video"
+            view.isChecked = true
             root.addView(view)
         }
-        var videoDirection = MediaDirection.Inactive
+        var videoDirection = MediaDirection.RecvOnly
         val videoDirectionView = TextView(context).also { view ->
             view.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -200,16 +202,19 @@ internal class MainActivity : ComponentActivity() {
             }
             root.addView(view)
         }
+        val incomingVideoView = TextureView(context).also { view ->
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                512,
+            )
+            root.addView(view)
+        }
         setContentView(root)
         lifecycle.coroutineScope.launch {
             CallService.states.collect { state ->
                 logger.debug("state: $state")
-                registerView.visibility = when (state) {
-                    null -> View.VISIBLE
-                    else -> View.GONE
-                }
                 exitView.visibility = when (state) {
-                    CallService.State.Registered -> View.VISIBLE
+                    is CallService.State.Registered -> View.VISIBLE
                     else -> View.GONE
                 }
                 hangupView.visibility = when (state) {
@@ -226,6 +231,15 @@ internal class MainActivity : ComponentActivity() {
                 portView.isEnabled = state == null
                 usernameView.isEnabled = state == null
                 passwordView.visibility = if (state == null) View.VISIBLE else View.GONE
+                registerView.visibility = if (state == null) View.VISIBLE else View.GONE
+//                if (state is CallService.State.StreamsRunning && state.videoDirection > MediaDirection.SendOnly) {
+//                    incomingVideoView.visibility = View.VISIBLE
+//                } else {
+//                    incomingVideoView.visibility = View.GONE
+//                }
+                if (state is CallService.State.Registered) {
+                    state.core.nativeVideoWindowId = incomingVideoView
+                }
             }
         }
         val permissions = arrayOf(

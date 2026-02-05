@@ -25,15 +25,21 @@ import org.linphone.core.CoreListenerStub
 import org.linphone.core.Factory
 import org.linphone.core.GlobalState
 import org.linphone.core.LogCollectionState
+import org.linphone.core.LogLevel
 import org.linphone.core.MediaDirection
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
 
 internal class CallService : Service() {
     sealed interface State {
-        data object Registered : State
+        class Registered(val core: Core) : State {
+            override fun toString(): String {
+                return "Registered(core: ${core.hashCode()})"
+            }
+        }
+
         data class Incoming(val username: String) : State
-        data object StreamsRunning : State
+        data class StreamsRunning(val videoDirection: MediaDirection) : State
     }
 
     private val job = SupervisorJob()
@@ -45,7 +51,6 @@ internal class CallService : Service() {
     private val listener = object : CoreListenerStub() {
         override fun onGlobalStateChanged(core: Core, state: GlobalState?, message: String) {
             logger.debug("GlobalState: $state")
-            updateState()
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             when (state) {
                 GlobalState.On -> {
@@ -94,6 +99,7 @@ internal class CallService : Service() {
     }
 
     private fun updateState() {
+        val core = core
         val call = core?.currentCall
         if (call != null) {
             if (call.state == Call.State.IncomingReceived) {
@@ -109,14 +115,22 @@ internal class CallService : Service() {
                 _states.value = State.Incoming(username = call.remoteAddress.username.orEmpty())
                 return
             } else if (call.state == Call.State.StreamsRunning) {
-                _states.value = State.StreamsRunning
+                val message = """
+                    StreamsRunning:
+                    isAudioEnabled: ${call.params.isAudioEnabled}
+                    audioDirection: ${call.params.audioDirection}
+                    isVideoEnabled: ${call.params.isVideoEnabled}
+                    videoDirection: ${call.params.videoDirection}
+                """.trimIndent()
+                logger.debug(message)
+                _states.value = State.StreamsRunning(videoDirection = call.currentParams.videoDirection)
                 return
             }
         }
         val account = core?.defaultAccount
         if (account != null) {
             if (account.state == RegistrationState.Ok) {
-                _states.value = State.Registered
+                _states.value = State.Registered(core = core)
                 return
             }
         }
@@ -193,6 +207,14 @@ internal class CallService : Service() {
         val systemContext: Any = this
         val core = Factory.instance().createCore(configPath, factoryConfigPath, systemContext)
         core.setUserAgent(BuildConfig.APPLICATION_ID, BuildConfig.VERSION_NAME)
+        core.isLimeX3DhEnabled = false
+        core.isVideoDisplayEnabled = true
+        core.isVideoCaptureEnabled = true
+        core.videoActivationPolicy = Factory.instance().createVideoActivationPolicy().also {
+            it.automaticallyAccept = true
+            it.automaticallyAcceptDirection = MediaDirection.RecvOnly
+            it.automaticallyInitiate = true
+        }
         core.addListener(listener)
         this.core = core
         //
@@ -245,6 +267,10 @@ internal class CallService : Service() {
         val account = core.createAccount(params)
         core.addAccount(account)
         core.defaultAccount = account
+        core.transports = core.transports.also {
+            it.tcpPort = -1
+            it.udpPort = port
+        }
         core.start()
     }
 
